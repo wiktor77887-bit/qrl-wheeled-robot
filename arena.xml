@@ -1,0 +1,82 @@
+<!-- Differential-drive robot with a simulated Intel RealSense D435 (stereo IR pair + RGB) in a small arena. -->
+<mujoco model="wheeled_realsense">
+  <compiler angle="degree"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <map znear="0.01" zfar="50"/>
+    <quality shadowsize="2048"/>
+  </visual>
+
+  <asset>
+    <!-- Textures give the stereo matcher something to match, like the IR dot projector on a real D435. -->
+    <texture name="floor_tex" type="2d" builtin="checker" rgb1="0.35 0.35 0.38" rgb2="0.55 0.55 0.58" width="512" height="512" mark="random" random="0.25" markrgb="0.9 0.9 0.9"/>
+    <material name="floor_mat" texture="floor_tex" texrepeat="8 8"/>
+    <texture name="wall_tex" type="2d" builtin="flat" rgb1="0.7 0.6 0.5" width="256" height="256" mark="random" random="0.35" markrgb="0.2 0.15 0.1"/>
+    <material name="wall_mat" texture="wall_tex" texrepeat="4 1"/>
+    <texture name="box_tex" type="2d" builtin="flat" rgb1="0.25 0.45 0.75" width="128" height="128" mark="random" random="0.4" markrgb="0.95 0.95 0.95"/>
+    <material name="box_mat" texture="box_tex"/>
+  </asset>
+
+  <default>
+    <geom contype="1" conaffinity="1" friction="1 0.005 0.0001"/>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 4" dir="0 0 -1" diffuse="0.8 0.8 0.8" castshadow="true"/>
+    <light pos="2 2 3" dir="-1 -1 -1" diffuse="0.3 0.3 0.3" castshadow="false"/>
+    <geom name="floor" type="plane" size="3 3 0.1" material="floor_mat"/>
+
+    <!-- Arena walls: 6 m x 6 m -->
+    <geom name="wall_n" type="box" pos="0 3 0.25" size="3 0.05 0.25" material="wall_mat"/>
+    <geom name="wall_s" type="box" pos="0 -3 0.25" size="3 0.05 0.25" material="wall_mat"/>
+    <geom name="wall_e" type="box" pos="3 0 0.25" size="0.05 3 0.25" material="wall_mat"/>
+    <geom name="wall_w" type="box" pos="-3 0 0.25" size="0.05 3 0.25" material="wall_mat"/>
+
+    <!-- Obstacles (moved around by the environment on reset) -->
+    <body name="obs0" mocap="true" pos="1.2 0.3 0.2"><geom name="obs0" type="box" size="0.15 0.15 0.2" material="box_mat"/></body>
+    <body name="obs1" mocap="true" pos="1.8 -0.6 0.2"><geom name="obs1" type="box" size="0.15 0.15 0.2" material="box_mat"/></body>
+    <body name="obs2" mocap="true" pos="0.7 -1.2 0.2"><geom name="obs2" type="box" size="0.15 0.15 0.2" material="box_mat"/></body>
+
+    <!-- Goal marker: visual only, no collisions -->
+    <body name="goal" mocap="true" pos="2.3 0.0 0.01">
+      <geom name="goal" type="cylinder" size="0.12 0.01" rgba="0.1 0.8 0.2 0.8" contype="0" conaffinity="0"/>
+    </body>
+
+    <!-- Robot: x forward, y left, z up -->
+    <body name="base" pos="0 0 0.05">
+      <freejoint name="base_free"/>
+      <geom name="chassis" type="box" size="0.11 0.08 0.03" mass="2.0" rgba="0.15 0.15 0.15 1"/>
+
+      <body name="wheel_left" pos="0 0.1 -0.015">
+        <joint name="wheel_left" type="hinge" axis="0 1 0" damping="0.01"/>
+        <geom type="cylinder" size="0.035 0.012" euler="90 0 0" mass="0.15" rgba="0.05 0.05 0.05 1" friction="1.5 0.005 0.0001"/>
+      </body>
+      <body name="wheel_right" pos="0 -0.1 -0.015">
+        <joint name="wheel_right" type="hinge" axis="0 1 0" damping="0.01"/>
+        <geom type="cylinder" size="0.035 0.012" euler="90 0 0" mass="0.15" rgba="0.05 0.05 0.05 1" friction="1.5 0.005 0.0001"/>
+      </body>
+      <!-- Passive caster: low-friction sphere -->
+      <geom name="caster" type="sphere" size="0.02" pos="-0.085 0 -0.03" mass="0.05" friction="0.0 0.0 0.0" rgba="0.5 0.5 0.5 1"/>
+
+      <!-- Simulated RealSense D435 module. Depth is aligned to the left IR imager, like on the real camera.
+           Cameras look along +x of the robot (xyaxes trick: camera looks along its own -z).
+           fovy=58 deg is the D435 depth vertical FOV; with a 424x240 image the horizontal FOV is about 87 deg.
+           Baseline between the IR imagers: 50 mm. -->
+      <body name="realsense" pos="0.1 0 0.07">
+        <geom name="rs_housing" type="box" size="0.0125 0.045 0.0125" rgba="0.6 0.6 0.65 1" contype="0" conaffinity="0" mass="0.07"/>
+        <camera name="rs_left"  pos="0.013 0.025 0"   xyaxes="0 -1 0 0 0 1" fovy="58"/>
+        <camera name="rs_right" pos="0.013 -0.025 0"  xyaxes="0 -1 0 0 0 1" fovy="58"/>
+        <camera name="rs_color" pos="0.013 0.010 0"   xyaxes="0 -1 0 0 0 1" fovy="42"/>
+      </body>
+    </body>
+
+    <camera name="overview" pos="0 -4.2 4.2" xyaxes="1 0 0 0 0.7 0.7" fovy="55"/>
+  </worldbody>
+
+  <actuator>
+    <!-- Wheel velocity control (rad/s). 10 rad/s * 0.035 m = 0.35 m/s -->
+    <velocity name="left"  joint="wheel_left"  kv="0.5" ctrlrange="-10 10"/>
+    <velocity name="right" joint="wheel_right" kv="0.5" ctrlrange="-10 10"/>
+  </actuator>
+</mujoco>
