@@ -3,6 +3,7 @@ import gymnasium
 from gymnasium import spaces
 import numpy as np
 LEFT, STRAIGHT, RIGHT = 0, 1, 2
+ACTION_NAMES = ["LEFT", "STRAIGHT", "RIGHT"]
 
 def heuristic_policy(obs):
     dist, s, c = obs
@@ -13,6 +14,20 @@ def heuristic_policy(obs):
     else:
         action = RIGHT
     return action
+
+def run_episode(env, policy, seed, verbose=False):
+    obs, _ = env.reset(seed=seed)
+    total_reward = 0
+    for i in range(env.max_steps):
+        action = policy(obs)
+        obs, r, terminated, truncated, _ = env.step(action)
+        total_reward += r
+        if verbose:
+            heading = np.degrees(np.arctan2(obs[1], obs[2]))
+            print(i, ACTION_NAMES[action], obs.round(2), round(r, 3), round(heading))
+        if terminated or truncated:
+            break
+    return terminated, env.steps, total_reward
 
 class WheeledGoalEnv(gymnasium.Env):
 
@@ -78,23 +93,20 @@ class WheeledGoalEnv(gymnasium.Env):
 
 
 
+
 if __name__ == "__main__":
     env = WheeledGoalEnv()
-    obs, info = env.reset(seed=0)
-    print(obs)
-
-    for i in range(30):
-        obs, r, terminated, truncated, _ = env.step(1)
-        heading = np.degrees(np.arctan2(obs[1], obs[2]))
-        print(i ,obs.round(2), round(r, 3), heading)
+    
+    run_episode(env, heuristic_policy, seed=0, verbose=True)
 
     successses = 0
-    for ep in range(100):
-        obs, _ = env.reset(seed=ep)
-        for i in range(400):
-            action = heuristic_policy(obs)
-            obs, r, terminated, truncated, _ = env.step(action)
-            if terminated:
-                successses += 1
-                break
-    print(f"Success rate: {successses}/100 = {successses/100:.2f}")
+    steps_list = []
+    for seed in range(100):
+        success, steps, total_reward = run_episode(env, heuristic_policy, seed=seed, verbose=False)
+        if success:
+            successses += 1
+            steps_list.append(steps)
+
+    print(f"Success rate: {successses}/100")
+    print(f"Mean steps (successful episodes): {np.mean(steps_list):.1f}")
+    
